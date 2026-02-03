@@ -34,8 +34,9 @@ public class Prize extends Placeholder implements WeightedItem<Prize> {
     private boolean enchanted;
     private List<String> giveCommands;
     private String material;
-    private Component displayNameComponent;
-    private ItemStack itemStack;
+    private volatile Component displayNameComponent;
+    private volatile ItemStack itemStack;
+    private volatile boolean initialized = false;
 
     public Prize(double chance, String displayName, boolean enchanted, List<String> giveCommands, String material) {
         this.chance = chance;
@@ -43,25 +44,34 @@ public class Prize extends Placeholder implements WeightedItem<Prize> {
         this.enchanted = enchanted;
         this.giveCommands = giveCommands;
         this.material = material;
-        if (BLib.getApi() == null) { // in test?
-            displayNameComponent = null;
-            itemStack = null;
-        } else {
-            displayNameComponent = BLib.getApi().getMessage().componentBuilder(displayName);
-            itemStack = material.contains("-") ? ItemStackCreator.getItem(material) : new ItemStack(Material.valueOf(material.toUpperCase(Locale.ENGLISH)));
-            itemStack.editMeta(m -> {
-                if (enchanted) {
-                    m.addEnchant(Enchantment.ARROW_DAMAGE, 1, true);
-                    m.addItemFlags(ItemFlag.HIDE_ENCHANTS);
-                }
-                m.displayName(displayNameComponent);
-            });
-        }
 
         registerPlaceholder("{prize_name}", this::displayName);
     }
 
+    private void ensureInitialized() {
+        if (initialized) return;
+        synchronized (this) {
+            if (initialized) return;
+            if (BLib.getApi() == null) { // in test?
+                displayNameComponent = null;
+                itemStack = null;
+            } else {
+                displayNameComponent = BLib.getApi().getMessage().componentBuilder(displayName);
+                itemStack = material.contains("-") ? ItemStackCreator.getItem(material) : new ItemStack(Material.valueOf(material.toUpperCase(Locale.ENGLISH)));
+                itemStack.editMeta(m -> {
+                    if (enchanted) {
+                        m.addEnchant(Enchantment.ARROW_DAMAGE, 1, true);
+                        m.addItemFlags(ItemFlag.HIDE_ENCHANTS);
+                    }
+                    m.displayName(displayNameComponent);
+                });
+            }
+            initialized = true;
+        }
+    }
+
     public VirtualItem createVirtualItem(Vec3d pos){
+        ensureInitialized();
         VirtualItem item = VirtualItem.create();
         item.setPos(pos);
         item.setItem(itemStack());
@@ -123,6 +133,7 @@ public class Prize extends Placeholder implements WeightedItem<Prize> {
     }
 
     public Component displayNameComponent() {
+        ensureInitialized();
         return displayNameComponent;
     }
 
@@ -132,6 +143,7 @@ public class Prize extends Placeholder implements WeightedItem<Prize> {
 
     @Contract(value = " -> new", pure = true)
     public ItemStack itemStack() {
+        ensureInitialized();
         return itemStack.clone();
     }
 
